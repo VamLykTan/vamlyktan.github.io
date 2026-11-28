@@ -1,4 +1,4 @@
-/* TME: .tmp enthält Session-Pfadmitteilungen, /tmp enthält die Session-Unterordner. Nur lesende Browser-APIs. */
+/* TME: .tmp/.keys nur lesen; /tmp R/W-Berechtigung prüfen, ohne Dateien zu schreiben. */
 (() => {
   'use strict';
   const get=id=>document.getElementById(id);
@@ -8,9 +8,9 @@
   const errorText=e=>String(e?.name||'Fehler')+(e?.message?': '+String(e.message):'');
   const shortID=id=>id.slice(0,12)+'…'+id.slice(-12);
   function result(state,message) {get('tme-state').textContent=state;get('tme-log').textContent=message;}
-  async function permission(handle) {
+  async function permission(handle,mode='read') {
     if (typeof handle.queryPermission!=='function') return 'nicht abfragbar';
-    try {return await handle.queryPermission({mode:'read'});} catch(e) {return 'nicht abfragbar ('+errorText(e)+')';}
+    try {return await handle.queryPermission({mode});} catch(e) {return 'nicht abfragbar ('+errorText(e)+')';}
   }
   function updateChoice() {
     const select=get('tme-session-choice');
@@ -66,7 +66,7 @@
     button.disabled=true;
     try {
       // Beim ersten Aufruf kann der Browser keinen absoluten Linux-Pfad als startIn übernehmen.
-      const options={id:marker?'neonet-tme-markers':keys?'neonet-tme-keys':'neonet-tme-root',mode:'read'};
+      const options={id:marker?'neonet-tme-markers':keys?'neonet-tme-keys':'neonet-tme-root',mode:marker||keys?'read':'readwrite'};
       const start=keys?markerDirectory:marker?keyDirectory:null;
       if(start)options.startIn=start;
       // Der Aufruf erfolgt vor dem ersten await unmittelbar aus der Klickaktion.
@@ -86,8 +86,10 @@
         get('tme-keys-status').textContent='Ordnername: '+handle.name+'; Leserecht: '+await permission(handle);
         result('SCHLÜSSELORDNER FREIGEGEBEN','Die Freigabe von .keys wurde angenommen.\nEs wurden keine PEM-Dateien und keine Schlüssel gelesen.\nDer absolute Pfad ist über die Browser-API nicht auslesbar.');
       } else {
+        const rwPermission=await permission(handle,'readwrite');
+        if(rwPermission!=='granted')throw new Error('/tmp: Lese-/Schreibberechtigung nicht erteilt: '+rwPermission);
         dataDirectory=handle;
-        get('tme-root-status').textContent='Ordnername: '+handle.name+'; Leserecht: '+await permission(handle);
+        get('tme-root-status').textContent='Ordnername: '+handle.name+'; Lese-/Schreibrecht: '+rwPermission;
         result('DATENORDNER FREIGEGEBEN','Der Datenordner wurde freigegeben.\nEin Ordnername „tmp“ bestätigt allein nicht dessen absoluten Pfad; überprüfe im Dialog die Auswahl /tmp.\n'+(sessions.length?'Session-Mitteilungen vorhanden: '+sessions.length+'.':'Bitte noch .tmp mit den Session-Mitteilungen freigeben.'));
         updateChoice();
         if (ready()&&sessions.length===1) await checkSession();
@@ -96,7 +98,7 @@
     finally {button.disabled=false;}
   }
   async function checkSession() {
-    if (!ready()) {result('NICHT BEREIT','Benötigt werden die Lesefreigaben für .tmp und /tmp sowie eine gültige Session-Mitteilung.');return;}
+    if (!ready()) {result('NICHT BEREIT','Benötigt werden .tmp-Leserechte, /tmp-Lese-/Schreibrechte und eine gültige Session-Mitteilung.');return;}
     const id=get('tme-session-choice').value;
     if (!sessions.some(x=>x.id===id)||!SID.test(id)) {result('UNGÜLTIGE SESSION','Session-ID nicht in den geprüften .tmp-Mitteilungen vorhanden.');return;}
     checking=true;updateChoice();

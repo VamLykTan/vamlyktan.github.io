@@ -4,7 +4,7 @@
   const get=id=>document.getElementById(id);
   const SID=/^[0-9A-F]{128}$/;
   const STREAMS=['sop_1.bin','cop_1.bin','ssp_1.bin','csp_1.bin','scp_1.bin','ccp_1.bin','sop_2.bin','cop_2.bin','ssp_2.bin','csp_2.bin','scp_2.bin','ccp_2.bin'];
-  let markerDirectory=null, dataDirectory=null, sessions=[], scanning=false, checking=false;
+  let markerDirectory=null, dataDirectory=null, keyDirectory=null, sessions=[], scanning=false, checking=false;
   const errorText=e=>String(e?.name||'Fehler')+(e?.message?': '+String(e.message):'');
   const shortID=id=>id.slice(0,12)+'…'+id.slice(-12);
   function result(state,message) {get('tme-state').textContent=state;get('tme-log').textContent=message;}
@@ -24,11 +24,13 @@
     get('tme-file-check').disabled=!sessions.length||!dataDirectory||scanning||checking;
   }
   function reset() {
-    markerDirectory=null;dataDirectory=null;sessions=[];scanning=false;checking=false;
+    markerDirectory=null;dataDirectory=null;keyDirectory=null;sessions=[];scanning=false;checking=false;
     get('tme-marker-status').textContent='Noch keine Freigabe.';
     get('tme-root-status').textContent='Noch keine Freigabe.';
+    get('tme-keys-status').textContent='Noch keine Freigabe.';
     get('tme-select-marker').disabled=false;
     get('tme-select-root').disabled=false;
+    get('tme-select-keys').disabled=false;
     updateChoice();
     result('NICHT GETESTET','Bitte zuerst den Ordner .tmp mit den Session-Mitteilungen freigeben.');
   }
@@ -58,23 +60,31 @@
     if (ready()&&sessions.length===1) await checkSession();
   }
   async function selectDirectory(kind) {
-    const marker=kind==='marker';
-    const button=get(marker?'tme-select-marker':'tme-select-root');
+    const marker=kind==='marker',keys=kind==='keys';
+    const button=get(marker?'tme-select-marker':keys?'tme-select-keys':'tme-select-root');
     if (!window.isSecureContext||typeof window.showDirectoryPicker!=='function') {result('NICHT VERFÜGBAR','Dieser Browser stellt showDirectoryPicker() im aktuellen Kontext nicht bereit.');return;}
     button.disabled=true;
     try {
+      // Beim ersten Aufruf kann der Browser keinen absoluten Linux-Pfad als startIn übernehmen.
+      const options={id:marker?'neonet-tme-markers':keys?'neonet-tme-keys':'neonet-tme-root',mode:'read'};
+      const start=keys?markerDirectory:marker?keyDirectory:null;
+      if(start)options.startIn=start;
       // Der Aufruf erfolgt vor dem ersten await unmittelbar aus der Klickaktion.
-      const handle=await window.showDirectoryPicker({id:marker?'neonet-tme-markers':'neonet-tme-root',mode:'read'});
+      const handle=await window.showDirectoryPicker(options);
       if (handle?.kind!=='directory') throw new Error('Kein Verzeichnishandle erhalten.');
-      const expected=marker?'.tmp':'tmp';
+      const expected=marker?'.tmp':keys?'.keys':'tmp';
       if (handle.name!==expected) {
-        result('FALSCHER ORDNER','Ausgewählt: '+handle.name+'. Erwartet: '+expected+'.\n.tmp und /tmp sind nicht derselbe Ordner; bitte den richtigen Ordner im Browserdialog auswählen.');
+        result('FALSCHER ORDNER','Ausgewählt: '+handle.name+'. Erwartet: '+expected+'.\n.tmp und .keys befinden sich im IDE-Programmverzeichnis; /tmp ist ein anderer Linux-Systemordner.');
         return;
       }
       if (marker) {
         markerDirectory=handle;sessions=[];updateChoice();
         get('tme-marker-status').textContent='Ordnername: '+handle.name+'; Leserecht: '+await permission(handle);
         await discover();
+      } else if (keys) {
+        keyDirectory=handle;
+        get('tme-keys-status').textContent='Ordnername: '+handle.name+'; Leserecht: '+await permission(handle);
+        result('SCHLÜSSELORDNER FREIGEGEBEN','Die Freigabe von .keys wurde angenommen.\nEs wurden keine PEM-Dateien und keine Schlüssel gelesen.\nDer absolute Pfad ist über die Browser-API nicht auslesbar.');
       } else {
         dataDirectory=handle;
         get('tme-root-status').textContent='Ordnername: '+handle.name+'; Leserecht: '+await permission(handle);
@@ -115,6 +125,8 @@
   get('tme-api').textContent=(window.isSecureContext?'Sicherer Kontext':'Unsicherer Kontext')+'; '+(typeof window.showDirectoryPicker==='function'?'showDirectoryPicker verfügbar':'showDirectoryPicker nicht verfügbar');
   get('tme-select-marker').addEventListener('click',()=>{void selectDirectory('marker');});
   get('tme-select-root').addEventListener('click',()=>{void selectDirectory('root');});
+  get('tme-copy-root').addEventListener('click',()=>{if(!navigator.clipboard?.writeText){result('PFAD /tmp','Zwischenablage nicht verfügbar. Linux-Pfad: /tmp.');return;}void navigator.clipboard.writeText('/tmp').then(()=>result('PFAD KOPIERT','/tmp wurde kopiert. Im Linux-Dateidialog Strg+L, Strg+V und Enter verwenden.'),e=>result('KOPIEREN FEHLGESCHLAGEN',errorText(e)));});
+  get('tme-select-keys').addEventListener('click',()=>{void selectDirectory('keys');});
   get('tme-file-check').addEventListener('click',()=>{void checkSession();});
   get('tme-reset').addEventListener('click',reset);
   updateChoice();

@@ -5,7 +5,7 @@
   const SESSION=/^[0-9A-F]{128}$/;
   const TAB=/^[0-9a-f]{32}$/;
   const MAX_AGE=24*60*60*1000;
-  let current=null,marker=null,root=null,grantedAt=0,visible=false,working=false;
+  let current=null,marker=null,root=null,keys=null,grantedAt=0,visible=false,working=false;
   const lines=[];
   const get=id=>document.getElementById(id);
   const short=id=>id?String(id).slice(0,12)+'…'+String(id).slice(-12):'–';
@@ -33,7 +33,7 @@
   function activePermission() {
     if(!grantedAt)return false;
     if(Date.now()-grantedAt<MAX_AGE)return true;
-    marker=null;root=null;grantedAt=0;
+    marker=null;root=null;keys=null;grantedAt=0;
     trace('BERECHTIGUNG','Die 24-Stunden-Frist ist abgelaufen; gespeicherte Browserhandles werden nicht weiter verwendet.');
     return false;
   }
@@ -72,17 +72,19 @@
     get('neonet-session-state').textContent=current?'IDE-Session '+short(current.sessionId)+' · MOD3='+current.mod+(current.path?' · Pfad empfangen':' · Pfad ausstehend'):'Noch keine verifizierte IDE-Session.';
     get('neonet-marker-grant').disabled=working||!current||current.mod!==0;
     get('neonet-root-grant').disabled=working||!current||current.mod!==0;
+    get('neonet-key-grant').disabled=working||!current||!current.path;
     get('neonet-read-all').disabled=working||!current||current.mod!==0||!current.path||!root;
     get('neonet-firefox-files').disabled=working||!current||current.mod!==0||!current.path;
     const mark=get('neonet-permissions');
-    if(mark)mark.textContent='Tab-Freigabe: '+(marker?' .tmp bereit':' .tmp fehlt')+' | '+(root?' /tmp bereit':' /tmp fehlt')+(grantedAt?' | gültig bis '+new Date(grantedAt+MAX_AGE).toLocaleString('de-DE'):' | noch nicht begonnen');
+    if(mark)mark.textContent='Tab-Freigabe: '+(marker?' .tmp bereit':' .tmp fehlt')+' | '+(root?' /tmp bereit':' /tmp fehlt')+(keys?' .keys bereit (noch keine PEM-Verarbeitung)':' .keys fehlt')+(grantedAt?' | gültig bis '+new Date(grantedAt+MAX_AGE).toLocaleString('de-DE'):' | noch nicht begonnen');
     const log=get('neonet-transfer-log');if(log)log.textContent=lines.join('\n')||'Noch keine Übertragung protokolliert.';
   }
   function installHandle(which,handle){
-    if(!handle||handle.kind!=='directory'||handle.name!==(which==='marker'?'.tmp':'tmp'))throw new Error('Falsches Verzeichnis gewählt: erwartet '+(which==='marker'?'.tmp':'/tmp')+'.');
+    const name=which==='marker'?'.tmp':which==='keys'?'.keys':'tmp';
+    if(!handle||handle.kind!=='directory'||handle.name!==name)throw new Error('Falsches Verzeichnis gewählt: erwartet '+(which==='root'?'/tmp':name)+'.');
     if(!activePermission())grantedAt=Date.now();
-    if(which==='marker')marker=handle;else root=handle;
-    trace('BERECHTIGUNG','Lesefreigabe für '+(which==='marker'?'.tmp':'/tmp')+' in dieser Tab-Session erhalten.');paint();
+    if(which==='marker')marker=handle;else if(which==='keys')keys=handle;else root=handle;
+    trace('BERECHTIGUNG','Lesefreigabe für '+(which==='root'?'/tmp':name)+' in dieser Tab-Session erhalten.'+(which==='keys'?' Keine PEM-Dateien gelesen.':''));paint();
   }
   async function readMarker() {
     if(!current||current.mod!==0||!marker)return;
@@ -98,12 +100,16 @@
     paint();
   }
   async function pick(which){
-    if(!current||current.mod!==0||working)return;
+    if(!current||working||(which==='keys'?!current.path:current.mod!==0))return;
     if(typeof window.showDirectoryPicker!=='function'){trace('BROWSER','showDirectoryPicker nicht verfügbar. Firefox: Sessiondateien über die Dateiauswahl auswählen.');return;}
     working=true;paint();
     try{
+      // Ein frei wählbarer absoluter Pfad ist für startIn nicht erlaubt. Vorhandene Handles dürfen als Startpunkt dienen.
+      const options={id:which==='marker'?'neonet-hp-marker':which==='keys'?'neonet-hp-keys':'neonet-hp-tmp',mode:'read'};
+      const start=which==='keys'?marker:which==='marker'?keys:null;
+      if(start)options.startIn=start;
       // Die Verzeichnisauswahl bleibt unmittelbar an die Benutzeraktion gebunden.
-      const handle=await window.showDirectoryPicker({id:which==='marker'?'neonet-hp-marker':'neonet-hp-tmp',mode:'read'});
+      const handle=await window.showDirectoryPicker(options);
       installHandle(which,handle);
       if(which==='marker')await readMarker();
     }catch(error){trace('BERECHTIGUNG',text(error));}
@@ -153,13 +159,15 @@
     visible=true;
     get('neonet-marker-grant')?.addEventListener('click',()=>{void pick('marker');});
     get('neonet-root-grant')?.addEventListener('click',()=>{void pick('root');});
+    get('neonet-key-grant')?.addEventListener('click',()=>{void pick('keys');});
+    get('neonet-copy-tmp')?.addEventListener('click',()=>{if(!navigator.clipboard?.writeText){trace('BROWSER','Zwischenablage nicht verfügbar; Linux-Pfad lautet /tmp.');return;}void navigator.clipboard.writeText('/tmp').then(()=>trace('BEDIENUNG','Linux-Systempfad /tmp in Zwischenablage kopiert. Im Dateidialog Strg+L, Strg+V verwenden.'),error=>trace('BROWSER','Kopieren fehlgeschlagen: '+text(error)));});
     get('neonet-read-all')?.addEventListener('click',()=>{void readAll();});
     get('neonet-firefox-files')?.addEventListener('click',()=>get('neonet-firefox-input').click());
     get('neonet-firefox-input')?.addEventListener('change',event=>{void firefoxFiles(Array.from(event.target.files||[]));});
     paint();
   }
   function leave(){visible=false;}
-  function clear(){current=null;marker=null;root=null;grantedAt=0;trace('SESSION','Tab-Sitzungsdaten verworfen.');paint();}
+  function clear(){current=null;marker=null;root=null;keys=null;grantedAt=0;trace('SESSION','Tab-Sitzungsdaten verworfen.');paint();}
   window.addEventListener('pagehide',clear);
   window.NeoNetSessionFiles=Object.freeze({FILES,trace,mod3,pathId,startScan,acceptResponse,acceptPathStream,mount,leave,snapshot:()=>({sessionId:current?.sessionId||null,mod:current?.mod??null,path:current?.path||null,files:current?.files||0,grantedAt})});
 })();

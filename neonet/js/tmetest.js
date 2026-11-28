@@ -1,72 +1,121 @@
-/* NeoNet-TME: browser-only read permission test; no network or persistent storage. */
+/* TME: .tmp enthält Session-Pfadmitteilungen, /tmp enthält die Session-Unterordner. Nur lesende Browser-APIs. */
 (() => {
   'use strict';
   const get=id=>document.getElementById(id);
-  let selectedDirectory=null;
-  const errorText=error=>String(error?.name||'Fehler')+(error?.message?': '+String(error.message):'');
-  function result(label,message) {
-    get('tme-state').textContent=label;
-    get('tme-log').textContent=message;
+  const SID=/^[0-9A-F]{128}$/;
+  const STREAMS=['sop_1.bin','cop_1.bin','ssp_1.bin','csp_1.bin','scp_1.bin','ccp_1.bin','sop_2.bin','cop_2.bin','ssp_2.bin','csp_2.bin','scp_2.bin','ccp_2.bin'];
+  let markerDirectory=null, dataDirectory=null, sessions=[], scanning=false, checking=false;
+  const errorText=e=>String(e?.name||'Fehler')+(e?.message?': '+String(e.message):'');
+  const shortID=id=>id.slice(0,12)+'…'+id.slice(-12);
+  function result(state,message) {get('tme-state').textContent=state;get('tme-log').textContent=message;}
+  async function permission(handle) {
+    if (typeof handle.queryPermission!=='function') return 'nicht abfragbar';
+    try {return await handle.queryPermission({mode:'read'});} catch(e) {return 'nicht abfragbar ('+errorText(e)+')';}
+  }
+  function updateChoice() {
+    const select=get('tme-session-choice');
+    const previous=select.value;
+    select.replaceChildren();
+    if (!sessions.length) {const option=document.createElement('option');option.value='';option.textContent='Keine gültige Session-Mitteilung gefunden';select.appendChild(option);}
+    for (const session of sessions) {const option=document.createElement('option');option.value=session.id;option.textContent=shortID(session.id);select.appendChild(option);}
+    if (sessions.some(x=>x.id===previous)) select.value=previous;
+    select.disabled=!sessions.length;
+    get('tme-marker-count').textContent=String(sessions.length);
+    get('tme-file-check').disabled=!sessions.length||!dataDirectory||scanning||checking;
   }
   function reset() {
-    selectedDirectory=null;
-    get('tme-session').value='';
-    get('tme-selection').textContent='Noch kein Verzeichnis ausgewählt.';
-    get('tme-file-check').disabled=true;
-    result('NICHT GETESTET','Bereit. Erst beim Klick auf „Verzeichnis auswählen“ öffnet sich der Browserdialog.');
+    markerDirectory=null;dataDirectory=null;sessions=[];scanning=false;checking=false;
+    get('tme-marker-status').textContent='Noch keine Freigabe.';
+    get('tme-root-status').textContent='Noch keine Freigabe.';
+    get('tme-select-marker').disabled=false;
+    get('tme-select-root').disabled=false;
+    updateChoice();
+    result('NICHT GETESTET','Bitte zuerst den Ordner .tmp mit den Session-Mitteilungen freigeben.');
+  }
+  function ready() {return Boolean(markerDirectory&&dataDirectory&&sessions.length&&!scanning&&!checking);}
+  async function discover() {
+    scanning=true;get('tme-select-marker').disabled=true;get('tme-file-check').disabled=true;
+    let found=[],unreadable=0,rejected=0;
+    try {
+      for await (const [name,handle] of markerDirectory.entries()) {
+        if (!SID.test(name)||handle.kind!=='file') continue;
+        try {
+          const file=await handle.getFile();
+          if (file.size!==134) {rejected++;continue;}
+          const body=await file.text();
+          if (body!=='/tmp/'+name+'\n') {rejected++;continue;}
+          found.push({id:name,modified:file.lastModified||0});
+        } catch (_) {unreadable++;}
+      }
+      found.sort((a,b)=>b.modified-a.modified||a.id.localeCompare(b.id));
+      sessions=found;
+      updateChoice();
+      get('tme-marker-status').textContent='Ordnername: '+markerDirectory.name+'; Leserecht: '+await permission(markerDirectory);
+      if (!sessions.length) result('KEINE SESSION','Im ausgewählten Ordner wurden keine gültigen Session-Mitteilungen gefunden.\nErwartet: Dateiname = 128 Groß-HEX-Zeichen, Inhalt = /tmp/<gleiche ID> plus LF.\nNicht passende Einträge: '+rejected+'; Lesefehler: '+unreadable+'.');
+      else result('SESSION GEFUNDEN',sessions.length+' gültige Session-Mitteilung(en) in .tmp erkannt.\nNicht passende ID-Dateien: '+rejected+'; Lesefehler: '+unreadable+'.\n'+(sessions.length===1?'Die einzige Session wird nach der /tmp-Freigabe automatisch geprüft.':'Bitte bei mehreren Sessions die richtige aus der Liste wählen.')+'\nKeine Session-ID musste eingegeben werden.');
+    } catch(e) {sessions=[];updateChoice();result('LESEFEHLER','Der .tmp-Ordner konnte nicht durchsucht werden.\n'+errorText(e));}
+    finally {scanning=false;get('tme-select-marker').disabled=false;updateChoice();}
+    if (ready()&&sessions.length===1) await checkSession();
+  }
+  async function selectDirectory(kind) {
+    const marker=kind==='marker';
+    const button=get(marker?'tme-select-marker':'tme-select-root');
+    if (!window.isSecureContext||typeof window.showDirectoryPicker!=='function') {result('NICHT VERFÜGBAR','Dieser Browser stellt showDirectoryPicker() im aktuellen Kontext nicht bereit.');return;}
+    button.disabled=true;
+    try {
+      // Der Aufruf erfolgt vor dem ersten await unmittelbar aus der Klickaktion.
+      const handle=await window.showDirectoryPicker({id:marker?'neonet-tme-markers':'neonet-tme-root',mode:'read'});
+      if (handle?.kind!=='directory') throw new Error('Kein Verzeichnishandle erhalten.');
+      const expected=marker?'.tmp':'tmp';
+      if (handle.name!==expected) {
+        result('FALSCHER ORDNER','Ausgewählt: '+handle.name+'. Erwartet: '+expected+'.\n.tmp und /tmp sind nicht derselbe Ordner; bitte den richtigen Ordner im Browserdialog auswählen.');
+        return;
+      }
+      if (marker) {
+        markerDirectory=handle;sessions=[];updateChoice();
+        get('tme-marker-status').textContent='Ordnername: '+handle.name+'; Leserecht: '+await permission(handle);
+        await discover();
+      } else {
+        dataDirectory=handle;
+        get('tme-root-status').textContent='Ordnername: '+handle.name+'; Leserecht: '+await permission(handle);
+        result('DATENORDNER FREIGEGEBEN','Der Datenordner wurde freigegeben.\nEin Ordnername „tmp“ bestätigt allein nicht dessen absoluten Pfad; überprüfe im Dialog die Auswahl /tmp.\n'+(sessions.length?'Session-Mitteilungen vorhanden: '+sessions.length+'.':'Bitte noch .tmp mit den Session-Mitteilungen freigeben.'));
+        updateChoice();
+        if (ready()&&sessions.length===1) await checkSession();
+      }
+    } catch(e) {result('KEINE FREIGABE','Die Verzeichnisauswahl wurde abgebrochen oder verweigert.\n'+errorText(e));}
+    finally {button.disabled=false;}
+  }
+  async function checkSession() {
+    if (!ready()) {result('NICHT BEREIT','Benötigt werden die Lesefreigaben für .tmp und /tmp sowie eine gültige Session-Mitteilung.');return;}
+    const id=get('tme-session-choice').value;
+    if (!sessions.some(x=>x.id===id)||!SID.test(id)) {result('UNGÜLTIGE SESSION','Session-ID nicht in den geprüften .tmp-Mitteilungen vorhanden.');return;}
+    checking=true;updateChoice();
+    try {
+      const folder=await dataDirectory.getDirectoryHandle(id,{create:false});
+      const checked=[];
+      for (const name of STREAMS) {
+        try {
+          const handle=await folder.getFileHandle(name,{create:false});
+          const file=await handle.getFile();
+          const sample=await file.slice(0,1).arrayBuffer();
+          checked.push({name,size:file.size,read:sample.byteLength,ok:true});
+        } catch(e) {checked.push({name,ok:false,error:errorText(e)});}
+      }
+      const present=checked.filter(x=>x.ok),missing=checked.filter(x=>!x.ok);
+      result(missing.length?'UNVOLLSTÄNDIG':'12 DATEIEN LESBAR',
+        'Session aus .tmp: '+shortID(id)+'\nZiel: /tmp/<SessionID> (über freigegebenes /tmp-Handle)\nUnterordner gefunden.\n'+
+        present.map(x=>x.name+': '+x.size+' Bytes, Leseprobe '+x.read+' Byte(s)').join('\n')+
+        (missing.length?'\nNicht lesbar / fehlend:\n'+missing.map(x=>x.name+': '+x.error).join('\n'):'\nAlle zwölf vorgesehenen Dateinamen sind lesbar.')+
+        '\nDie Inhalte werden nicht angezeigt oder übertragen.');
+    } catch(e) {
+      result('SESSIONORDNER FEHLT','Session aus .tmp: '+shortID(id)+'\nDer gleichnamige Unterordner konnte im freigegebenen Datenordner nicht geöffnet werden.\n'+errorText(e)+'\nPrüfe, ob im zweiten Dialog tatsächlich /tmp gewählt wurde.');
+    } finally {checking=false;updateChoice();}
   }
   get('tme-origin').textContent=location.origin;
-  get('tme-secure').textContent=window.isSecureContext?'Ja':'Nein';
-  get('tme-api').textContent=typeof window.showDirectoryPicker==='function'?'showDirectoryPicker verfügbar':'showDirectoryPicker nicht verfügbar';
-  get('tme-select').addEventListener('click',async()=>{
-    selectedDirectory=null;
-    get('tme-file-check').disabled=true;
-    get('tme-selection').textContent='Auswahl läuft …';
-    if (!window.isSecureContext || typeof window.showDirectoryPicker!=='function') {
-      get('tme-selection').textContent='Keine Verzeichnisfreigabe möglich.';
-      result('NICHT VERFÜGBAR','Der Browser stellt showDirectoryPicker() in diesem Kontext nicht bereit. Für diesen Test Chrome/Chromium über HTTPS verwenden.');
-      return;
-    }
-    try {
-      // Der Picker muss unmittelbar durch den Klick ausgelöst werden; keine vorgeschalteten await-Aufrufe.
-      const handle=await window.showDirectoryPicker({id:'neonet-tme-tmp',mode:'read'});
-      if (handle?.kind!=='directory') throw new Error('Der Browser lieferte kein Verzeichnishandle.');
-      selectedDirectory=handle;
-      let permission='nicht gesondert abfragbar';
-      if (typeof handle.queryPermission==='function') {
-        try { permission=await handle.queryPermission({mode:'read'}); }
-        catch(error) { permission='Abfrage fehlgeschlagen ('+errorText(error)+')'; }
-      }
-      get('tme-selection').textContent='Ordnername: '+handle.name+'; Leserecht: '+permission;
-      get('tme-file-check').disabled=false;
-      const looksLikeTmp=handle.name==='tmp';
-      result(looksLikeTmp?'AUSWAHL MÖGLICH':'ORDNER AUSGEWÄHLT',
-        'Der Browser hat die Ordnerauswahl angenommen.\n'+
-        'Ordnername: '+handle.name+'\nLeserecht: '+permission+'\n'+
-        (looksLikeTmp?'Bitte im Browserdialog verifizieren, dass dies tatsächlich /tmp war.':'Der Ordner heißt nicht tmp; für den /tmp-Test bitte erneut auswählen.')+'\n'+
-        'Der absolute Pfad ist per Browser-API nicht auslesbar.');
-    } catch(error) {
-      get('tme-selection').textContent='Auswahl nicht abgeschlossen.';
-      result('KEINE FREIGABE','Die Verzeichnisauswahl wurde nicht abgeschlossen.\n'+errorText(error)+'\n'+
-        'AbortError kann sowohl Abbruch durch den Benutzer als auch Ablehnung eines sensiblen Verzeichnisses bedeuten.');
-    }
-  });
-  get('tme-file-check').addEventListener('click',async()=>{
-    if (!selectedDirectory) {result('NICHT BEREIT','Bitte zuerst /tmp auswählen.');return;}
-    const path=get('tme-session').value.replace(/\r?\n$/,'');
-    const match=/^\/tmp\/([0-9A-F]{128})$/.exec(path);
-    if (!match) {result('UNGÜLTIGE EINGABE','Erwartet wird genau /tmp/ gefolgt von 128 Groß-HEX-Zeichen; ein abschließender Zeilenumbruch ist erlaubt.');return;}
-    if (selectedDirectory.name!=='tmp') {result('FALSCHER ORDNER','Der ausgewählte Ordner heißt nicht tmp. Bitte /tmp im Browserdialog auswählen.');return;}
-    get('tme-file-check').disabled=true;
-    try {
-      const folder=await selectedDirectory.getDirectoryHandle(match[1],{create:false});
-      const fileHandle=await folder.getFileHandle('sop_1.bin',{create:false});
-      const file=await fileHandle.getFile();
-      const bytes=await file.slice(0,1).arrayBuffer();
-      result('DATEI LESBAR','Session-Unterordner gefunden.\nDatei sop_1.bin gefunden.\nDateigröße: '+file.size+' Bytes.\nProbe-Lesezugriff: '+bytes.byteLength+' Byte(s).\nKeine Daten versendet, gespeichert oder angezeigt.');
-    } catch(error) {
-      result('LESETEST FEHLGESCHLAGEN','Der Browser konnte Session-Unterordner oder Testdatei nicht lesen.\n'+errorText(error)+'\nKeine Änderung an Dateien vorgenommen.');
-    } finally {get('tme-file-check').disabled=false;}
-  });
+  get('tme-api').textContent=(window.isSecureContext?'Sicherer Kontext':'Unsicherer Kontext')+'; '+(typeof window.showDirectoryPicker==='function'?'showDirectoryPicker verfügbar':'showDirectoryPicker nicht verfügbar');
+  get('tme-select-marker').addEventListener('click',()=>{void selectDirectory('marker');});
+  get('tme-select-root').addEventListener('click',()=>{void selectDirectory('root');});
+  get('tme-file-check').addEventListener('click',()=>{void checkSession();});
   get('tme-reset').addEventListener('click',reset);
+  updateChoice();
 })();

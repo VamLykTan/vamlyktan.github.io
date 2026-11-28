@@ -1,10 +1,10 @@
-/* Gemeinsamer Reiter Module: HTTP-Sendeversuch an die NeoNet-IDE; IDE-/Hardwareempfang nicht unterstellt. */
+/* Offline-Reiter Module: HTTP-Sendeversuch an die NeoNet-IDE; IDE-/Hardwareempfang nicht unterstellt. */
 (() => {
   'use strict';
   const COMMAND='$<FE#FF#CFG#LOAD>';
   let adapter=null, visible=false, probing=false, busy=false, reachable=false, scanEpoch=0;
   let portState="Nicht geprüft", portDetail="HTTP-Port 8081 wurde noch nicht geprüft.";
-  let phase='Nicht konfiguriert', detail='IDE-Verbindung noch nicht initialisiert.';
+  let phase='Nicht konfiguriert', detail='IDE-Endpunkt und Session-Schnittstelle noch nicht freigegeben.';
   let received='Noch keine echte IDE-Antwort.', sessionReady=false;
   const safe=str=>String(str||'').replace(/(Bearer\s+)\S+/gi,'$1[VERDECKT]').replace(/("(?:access_)?token"\s*:\s*")[^"]+/gi,'$1[VERDECKT]').slice(0,4096);
   const isIPv4=host=>/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) && host.split('.').every(p=>String(Number(p))===p && Number(p)<=255);
@@ -45,7 +45,7 @@
     adapter=Object.freeze({origin,probe:config.probe,startSession:config.startSession,sendScan:config.sendScan||null,portProbe:config.portProbe||null});
     reachable=false;sessionReady=false;received='Noch keine echte IDE-Antwort.';
     portState='Nicht geprüft';portDetail='HTTP-Port 8081 wurde noch nicht geprüft.';
-    setState('IDE-Ziel konfiguriert','Der Scan kann sofort gestartet werden. Die Session wird bei Bedarf aufgebaut.');
+    setState('IDE-Ziel konfiguriert','IDE-Adresse ist festgelegt. Die Verbindung muss separat geprüft werden.');
   }
   function httpError(response,action) {
     const code=Number(response?.status)||0;
@@ -118,6 +118,7 @@
   async function scan() {
     if (busy) return false;
     if (!adapter) {
+      window.NeoNetSessionFiles?.trace('SCAN','Kein IDE-Sendeadapter konfiguriert.');
       received='Kein Scan-Auftrag gesendet: NeoNet-IDE-Adapter nicht konfiguriert.';
       setState('IDE-Adapter fehlt','Für den Scan ist ein NeoNet-IDE-Adapter erforderlich.');
       return false;
@@ -127,6 +128,8 @@
       setState('HTTP-Sendeadapter fehlt','Die IDE-Session allein stellt noch keinen HTTP-Sendeweg für den Scan bereit.');
       return false;
     }
+    window.NeoNetSessionFiles?.trace('SCAN','Scan-Klick: Befehl wird gesendet, Session-Bootstrap bei Bedarf.');
+    window.NeoNetSessionFiles?.startScan();
     scanEpoch++;busy=true;received='HTTP-Sendeversuch läuft; warte höchstens 5 Sekunden auf die IDE-Antwort.';
     setState('Sendeversuch läuft','Der Befehl wird an die NeoNet-IDE übergeben. Keine vorgeschaltete Portprüfung.');
     const controller=new AbortController();
@@ -151,7 +154,9 @@
       const response=checkedResponse(await adapter.sendScan(COMMAND,{origin:adapter.origin,signal:controller.signal,report}),'NeoNet-Scan');
       if (controller.signal.aborted) return false;
       const body=typeof response.text==='function'?await response.text():'';
-      received='HTTP '+response.status+(body?'\n'+body.length+' Zeichen IDE-Antwort empfangen; ohne Antwortvertrag keine Modulauswertung.':'\nKeine Antwortdaten.');
+      window.NeoNetSessionFiles?.trace('IDE-ANTWORT','POST /api/v1: HTTP '+response.status+', '+Array.from(body).length+' Antwortzeichen empfangen.');
+      window.NeoNetSessionFiles?.acceptResponse(body,window.NeoNetPagePresence?.getId()||'',response.status);
+      received='HTTP '+response.status+(body?'\n'+body.length+' Zeichen IDE-Antwort empfangen; ID/MOD3/Pfadprüfung im Übertragungsprotokoll.':'\nKeine Antwortdaten.');
       if (!['Von IDE angenommen','Hardwareübertragung bestätigt','Hardwareantwort empfangen'].includes(phase))
         setState('HTTP-Antwort erhalten','HTTP '+response.status+' von der IDE. Annahme des Hardwarebefehls und Hardwareerfolg nicht bestätigt.');
       return true;
@@ -160,6 +165,7 @@
     catch(error) {
       if (error?.status===401) {reachable=false;sessionReady=false;}
       const failure=timedOut?Object.assign(new Error('5 Sekunden ohne IDE-Antwort.'),{name:'TimeoutError'}):error;
+      window.NeoNetSessionFiles?.trace('SCAN-FEHLER',describeError(failure,'NeoNet-Scan'));
       setState(failure?.name==='TimeoutError'?'Zeitüberschreitung':'Scan fehlgeschlagen',describeError(failure,'NeoNet-Scan'));
       received='Kein bestätigter Hardwareempfang. Ob die IDE den HTTP-Auftrag erhalten hat, ist damit nicht nachgewiesen.';
       return false;

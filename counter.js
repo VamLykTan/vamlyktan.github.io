@@ -24,7 +24,7 @@
       glow: "rgba(255,16,45,.62)",
       hotspots: [
         { id: "about-gothic", href: "about.html", label: "About VamLykTan",                         x: .287,  y: .510,  width: .398, height: .145 },
-        { id: "aktuell-gothic-top", label: "Aktuell",                                             x: .0525, y: .0255, width: .08,  height: .03, visible: true, visualOnly: true },
+        { id: "aktuell-gothic-top", href: "aktuell.html", label: "Aktuell",                                             x: .0525, y: .0255, width: .08,  height: .03, visible: true },
         { id: "listen-gothic-top", href: SOCIAL.mixcloud, label: "Listen", external: true,        x: .15,   y: .0255, width: .08,  height: .03, visible: true },
         { id: "kontakt-gothic-top", href: SOCIAL.email, label: "Kontakt",                          x: .7025, y: .0255, width: .08,  height: .03, visible: true },
         { id: "facebook-gothic", href: SOCIAL.facebook, label: "Facebook", external: true,        x: .8215, y: .0213, width: .0215, height: .0383 },
@@ -32,7 +32,7 @@
         { id: "mixcloud-gothic", href: SOCIAL.mixcloud, label: "Mixcloud", external: true,        x: .8745, y: .0213, width: .0215, height: .0383 },
         { id: "twitch-gothic", href: SOCIAL.twitch, label: "Twitch", external: true,              x: .8995, y: .0213, width: .0215, height: .0383 },
         { id: "email-gothic", href: SOCIAL.email, label: "E-Mail",                                x: .9255, y: .0213, width: .0215, height: .0383 },
-        { id: "aktuell-gothic-mid", label: "Aktuell",                                             x: .3845, y: .7620, width: .0706, height: .0372, visible: true, visualOnly: true },
+        { id: "aktuell-gothic-mid", href: "aktuell.html", label: "Aktuell",                                             x: .3845, y: .7620, width: .0706, height: .0372, visible: true },
         { id: "listen-gothic-mid", href: SOCIAL.mixcloud, label: "Listen", external: true,        x: .47,   y: .7620, width: .0556, height: .0374, visible: true },
         { id: "kontakt-gothic-mid", href: SOCIAL.email, label: "Kontakt",                          x: .545,  y: .7620, width: .07,   height: .0372, visible: true },
         { id: "enter-gothic", action: "enter", label: "Enter",                                   x: .4312, y: .8098, width: .1202, height: .0595}
@@ -50,7 +50,7 @@
       hotspots: [
         { id: "about-main", href: "about.html", label: "About VamLykTan",                           x: .300,  y: .522,  width: .382,  height: .155 },
         { id: "home-main", href: "index.html", label: "Home",                                     x: .262,  y: .0210, width: .0347, height: .0368, visible: true },
-        { id: "aktuell-main", label: "Aktuell",                                                    x: .3250, y: .0213, width: .049,  height: .0368, visible: true, visualOnly: true },
+        { id: "aktuell-main", href: "aktuell.html", label: "Aktuell",                                                    x: .3250, y: .0213, width: .049,  height: .0368, visible: true },
         { id: "events-main", href: "current.html", label: "Events",                               x: .4,    y: .0213, width: .0449, height: .0368, visible: true },
         { id: "projects-main", href: "projects/index.html", label: "Projekte",                    x: .4725, y: .0213, width: .0526, height: .0368, visible: true },
         { id: "media-main", href: SOCIAL.mixcloud, label: "Media", external: true,                 x: .5525, y: .0213, width: .0407, height: .0368, visible: true },
@@ -75,9 +75,11 @@
       hotspots: [
         { id: "about-psycho", href: "about.html", label: "About VamLykTan",                         x: .064,  y: .255,  width: .500,  height: .225 },
         { id: "home-psycho-nav", href: "index.html", label: "Home",                               x: .2380, y: .0231, width: .0389, height: .0320, visible: true },
+        { id: "aktuell-psycho-nav", href: "aktuell.html", label: "Aktuell",                       x: .2940, y: .0231, width: .0560, height: .0320, visible: true },
         { id: "events-psycho-nav", href: "current.html", label: "Events",                         x: .3665, y: .0231, width: .0442, height: .0320, visible: true },
         { id: "projects-psycho-nav", href: "projects/index.html", label: "Projekte",              x: .4310, y: .0231, width: .0535, height: .0320, visible: true },
         { id: "kontakt-psycho-nav", href: SOCIAL.email, label: "Kontakt",                          x: .5641, y: .0231, width: .0506, height: .0320, visible: true },
+        { id: "aktuell-psycho-content", href: "aktuell.html", label: "Aktuell",                   x: .1810, y: .5735, width: .0630, height: .0372, visible: true },
         { id: "events-psycho-content", href: "current.html", label: "Events",                     x: .2595, y: .5735, width: .0558, height: .0372, visible: true },
         { id: "projects-psycho-content", href: "projects/index.html", label: "Projekte",          x: .3333, y: .5735, width: .0686, height: .0372, visible: true },
         { id: "facebook-psycho", href: SOCIAL.facebook, label: "Facebook", external: true,         x: .8032, y: .0213, width: .0215, height: .0383 },

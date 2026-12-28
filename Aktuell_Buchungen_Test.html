@@ -37,7 +37,7 @@ const factors={early:.9,regular:1,short:1,week:1.1,day:2.5};
 const labels={early:'Frühbucher · −10 %',regular:'Regulär · kein Aufschlag',short:'Regulär · kein Aufschlag',week:'Kurzfristig · +10 %',day:'Kurzfristig · +150 %'};
 const el=id=>document.getElementById(id);
 let mailState='idle',mailControls=[];
-const VLT_TURNSTILE_SITEKEY = '';
+const VLT_TURNSTILE_SITEKEY = '0x4AAAAAAHFmUaEd-CMNH1Hr';
 let botToken='',botWidget=null,botLoad=null,botGeneration=0;
 const eur=n=>n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const fmt=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
